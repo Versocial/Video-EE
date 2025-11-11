@@ -1,0 +1,6 @@
+[submodule "SlowFast"]
+	path = SlowFast
+	url = git@github.com:facebookresearch/SlowFast.git
+[submodule "coval"]
+	path = coval
+	url = git@github.com:TheShadow29/coval.git

@@ -1,0 +1,31 @@
+ CUDA_VISIBLE_DEVICES=0 python scripts/general/train_tphiclip.py \
+  --verb_prompts_file ../some_video/verb_prompt.json \
+  --model_name_or_path ./Salesforce/blip2-opt-2.7b/  \
+  --topk 12 \
+  --num_subsample_frames 16 \
+  --interval_blip_frame 3 \
+  --train_num_in_context_examples_per_sample 3 \
+  --val_num_in_context_examples_per_sample 3 \
+  --verb_noun_ratio 0.5 \
+  --train_frames_dir ../some_video/train \
+  --val_frames_dir ../some_video/val \
+  --val_annotation_file ../some_video/val/val_narration.csv\
+  --output_dir ../trained_tphiclip_8_25 \
+  --num_train_epochs 2 \
+  --warmup_steps 0 \
+  --learning_rate 1.5e-5 \
+  --per_device_train_batch_size 1 \
+  --gradient_accumulation_steps 16 \
+  --ddp_find_unused_parameters False \
+  --per_device_eval_batch_size 10 \
+  --weight_decay 0.05 \
+  --dataloader_num_workers 4 \
+  --bf16 True \
+  --evaluation_strategy steps \
+  --eval_steps 948 \
+  --save_strategy steps \
+  --save_steps 1 \
+  --save_total_limit 5 \
+  --logging_steps 10 \
+  --lora False
+#   --model_name_or_path ../trained_eilev_vidsitu_5_15/ \  ./Salesforce/blip2-opt-2.7b/

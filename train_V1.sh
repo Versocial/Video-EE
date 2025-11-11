@@ -1,0 +1,24 @@
+# Takes about 24 hours on one A40
+python scripts/general/train_v1.py \
+    --model_name_or_path ../Salesforce/blip2-opt-2.7b \
+    --num_subsample_frames 16 \
+    --train_frames_dir ../some \
+    --train_annotation_file ../some_meta/vsann_train_lb.json.csv \
+    --val_frames_dir ../some \
+    --val_annotation_file ../some_meta/vsann_valid_lb_val.json.csv \
+    --output_dir ../vee_ckp/trained_eilev_vidsitu_11_4 \
+    --num_train_epochs 5 \
+    --warmup_steps 1000 \
+    --learning_rate 1e-5 \
+    --per_device_train_batch_size 32 \
+    --gradient_accumulation_steps 4 \
+    --weight_decay 0.05 \
+    --dataloader_num_workers 2 \
+    --bf16 True \
+    --evaluation_strategy steps \
+    --eval_steps 39727 \
+    --save_strategy steps \
+    --save_steps 3972 \
+    --save_total_limit 3 \
+    --logging_steps 10 \
+    --lora True

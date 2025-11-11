@@ -1,0 +1,12 @@
+ python scripts/general/icl_eval.py \
+	 --model ../output/ \
+	 --fho_lta_taxonomy ../fho/v2/annotations/fho_main_taxonomy.json \
+	 --fho_main  ../fho/v2/annotations/fho_main.json \
+	 --train_narrated_actions_dir ../extracted/train/frames \
+	 --eval_narrated_actions_dir ../extracted/test/frames \
+	 --structured_verb_prompt ../ego4d/eval-data/structured_verb_prompt.csv \
+	 --structured_noun_prompt ../ego4d/eval-data/structured_noun_prompt.csv \
+       	--num_shot 6 \
+ 	--log_verb_preds \
+	--print_verb_preds \
+	--class_batch_size 4

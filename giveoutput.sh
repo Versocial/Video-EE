@@ -1,0 +1,9 @@
+python scripts/general/give_output.py \
+  --model_name_or_path ../trained_eilev_vidsitu_5_15/ \
+  --num_subsample_frames 6 \
+  --train_num_in_context_examples_per_sample 4 \
+  --val_num_in_context_examples_per_sample 4 \
+  --verb_noun_ratio 0.5 \
+  --train_frames_dir ../some/train \
+  --val_frames_dir ../some/val \
+  --in_context_query_map_file "../some/vidsitu-4-shot.jsonl" \

@@ -1,0 +1,155 @@
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any
+
+import torch
+import transformers
+from pytorchvideo.transforms import UniformTemporalSubsample
+from torchvision.transforms import Compose
+from transformers.integrations.deepspeed import is_deepspeed_zero3_enabled
+from peft import LoraConfig, TaskType, get_peft_model
+
+from eilev.data.frame import FrameDataset
+from eilev.data.utils import (
+    DataCollatorForVideoSeq2Seq,
+    clean_narration_text,
+    generate_input_ids_and_labels,
+)
+from eilev.model.v1 import VideoBlipForConditionalGeneration
+
+PROMPT = "what is the event happening and things involved in?",
+
+
+def preprocess(
+    processor: transformers.Blip2Processor,
+    item: dict[str, Any],
+    decoder_only_lm: bool = True,
+    video_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
+) -> dict[str, torch.Tensor]:
+    # tokenize text inputs
+    cleaned_narration_text = clean_narration_text(item["narration_text"])
+    preprocessed = generate_input_ids_and_labels(
+        processor.tokenizer, PROMPT, cleaned_narration_text, decoder_only_lm
+    )
+    preprocessed["pixel_values"] = item["video"]
+    # print(preprocessed["pixel_values"].shape,"333",cleaned_narration_text)
+    if video_transform is not None:
+        preprocessed["pixel_values"] = video_transform(preprocessed["pixel_values"])
+
+    return preprocessed
+
+
+# NOTE: We can't use 3.10's new X|Y syntax b/c HfArgumentParser doesn't support it.
+# https://github.com/huggingface/transformers/issues/20249
+@dataclass
+class ModelArguments:
+    model_name_or_path: str
+    num_subsample_frames: int
+
+
+@dataclass
+class DataArguments:
+    train_narrated_actions_dir: str
+    val_narrated_actions_dir: str
+
+
+@dataclass
+class TrainingArguments(transformers.TrainingArguments):
+    optim: str = field(default="adamw_torch")
+    lora: bool = False
+
+
+def train() -> None:
+    parser = transformers.HfArgumentParser(
+        (ModelArguments, DataArguments, TrainingArguments)
+    )
+    model_args: ModelArguments
+    data_args: DataArguments
+    training_args: TrainingArguments
+    model_args, data_args, training_args = parser.parse_args_into_dataclasses()
+
+    # Don't remove "unused columns" such as clip-related columns
+    training_args.remove_unused_columns = False
+
+    processor = transformers.Blip2Processor.from_pretrained(
+        model_args.model_name_or_path
+    )
+    model = VideoBlipForConditionalGeneration.from_pretrained(
+        model_args.model_name_or_path,
+        low_cpu_mem_usage=False if is_deepspeed_zero3_enabled() else True,
+    )
+    # freeze everything except for qformer
+    for param in model.vision_model.parameters():
+        param.requires_grad = False
+    for param in model.language_model.parameters():
+        param.requires_grad = False
+    # we need to enable input require grads since the vision model (the first layer) is
+    # frozen.
+    model.enable_input_require_grads()
+
+    if training_args.lora:
+        # 配置微调参数 Lora T5
+        if 'T5ForConditionalGeneration'==model.language_model.__class__.__name__:
+            lora_config = LoraConfig(
+                r=16,
+                lora_alpha=32,
+                target_modules=["q", "v"],
+                lora_dropout=0.05,
+                bias="none",
+                task_type=TaskType.SEQ_2_SEQ_LM
+            )
+        elif 'OPTForCausalLM'==model.language_model.__class__.__name__:            
+            lora_config = LoraConfig(
+                r=16, lora_alpha=32, target_modules=["q_proj", "v_proj"], lora_dropout=0.05, bias="none", task_type="CAUSAL_LM"
+            )
+        # 创建模型
+        model.language_model = get_peft_model(model.language_model, lora_config)
+
+        # 查看模型微调参数
+        model.language_model.print_trainable_parameters()
+
+
+    train_data = FrameDataset(
+        data_args.train_narrated_actions_dir,
+        transform=partial(
+            preprocess,
+            processor,
+            decoder_only_lm=model.config.use_decoder_only_language_model,
+            video_transform=Compose(
+                [UniformTemporalSubsample(model_args.num_subsample_frames)]
+            ),
+        ),
+    )
+    val_data = FrameDataset(
+        data_args.val_narrated_actions_dir,
+        transform=partial(
+            preprocess,
+            processor,
+            decoder_only_lm=model.config.use_decoder_only_language_model,
+            video_transform=Compose(
+                [UniformTemporalSubsample(model_args.num_subsample_frames)]
+            ),
+        ),
+    )
+
+    # Load the best model at the end so we can save it
+    training_args.load_best_model_at_end = True
+
+    trainer = transformers.Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=train_data,
+        eval_dataset=val_data,
+        data_collator=DataCollatorForVideoSeq2Seq(
+            processor.tokenizer,
+            pad_to_multiple_of=8 if training_args.fp16 or training_args.bf16 else None,
+        ),
+    )
+    trainer.train(resume_from_checkpoint=training_args.resume_from_checkpoint)
+    model.save_pretrained(training_args.output_dir)
+    processor.save_pretrained(training_args.output_dir)
+
+
+if __name__ == "__main__":
+    train()
